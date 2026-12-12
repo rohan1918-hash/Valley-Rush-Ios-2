@@ -9,3 +9,6 @@ DerivedData/
 *.app
 *.xcodeproj
 build/
+
+dist.pem
+dist.mobileprovision
