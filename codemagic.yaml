@@ -26,30 +26,15 @@ workflows:
         script: |
           xcode-project use-profiles
 
-      - name: Build signed IPA with diagnostics
+      - name: Build and export signed IPA
         script: |
-          set -o pipefail
-
-          xcodebuild \
-            -project "$CM_BUILD_DIR/ValleyRush.xcodeproj" \
-            -scheme "ValleyRush" \
-            -archivePath "$CM_BUILD_DIR/ValleyRush.xcarchive" \
-            archive \
-            COMPILER_INDEX_STORE_ENABLE=NO \
-            DEVELOPMENT_TEAM=7U78X9TJAL \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
-            CODE_SIGN_STYLE=Manual \
-            -verbose 2>&1 | tee "$CM_BUILD_DIR/xcode-archive.log"
-
-      - name: Export IPA
-        script: |
+          set -euo pipefail
           xcode-project build-ipa \
             --project "$CM_BUILD_DIR/ValleyRush.xcodeproj" \
             --scheme "ValleyRush"
 
     artifacts:
       - build/ios/ipa/*.ipa
-      - $CM_BUILD_DIR/xcode-archive.log
       - /tmp/xcodebuild_logs/*.log
 
     publishing:
