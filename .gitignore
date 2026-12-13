@@ -12,3 +12,13 @@ build/
 
 dist.pem
 dist.mobileprovision
+*.p12
+*.pfx
+*.pem
+*.p8
+*.mobileprovision
+*.provisionprofile
+*.key
+*.cer
+*.csr
+AuthKey_*.p8

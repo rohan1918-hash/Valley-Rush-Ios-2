@@ -11,6 +11,7 @@ targets:
     sources:
       - path: Sources/ValleyRush
       - path: Resources/Assets.xcassets
+      - path: Resources/LaunchScreen.storyboard
       - path: Resources/vr_mark.png
       - path: Resources/vr_mark_white.png
       - path: Resources/PrivacyInfo.xcprivacy
@@ -30,8 +31,6 @@ targets:
         SUPPORTS_MACCATALYST: NO
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
-    info:
-      path: App-Info.plist
 schemes:
   ValleyRush:
     build:

@@ -11,7 +11,7 @@ workflows:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.valleyrush.customer
-      xcode: latest
+      xcode: "27.2"
 
     scripts:
       - name: Install XcodeGen
@@ -20,18 +20,100 @@ workflows:
 
       - name: Generate Xcode project
         script: |
+          set -euo pipefail
+          plutil -lint App-Info.plist ValleyRush.entitlements Resources/PrivacyInfo.xcprivacy
+          test -f Resources/LaunchScreen.storyboard
+          /usr/libexec/PlistBuddy -c 'Print :UILaunchStoryboardName' App-Info.plist | grep -Fx 'LaunchScreen'
           xcodegen generate --spec project.yml
+          xcodebuild -list -project "$CM_BUILD_DIR/ValleyRush.xcodeproj"
 
       - name: Configure code signing
         script: |
-          xcode-project use-profiles
+          set -euo pipefail
+          xcode-project use-profiles \
+            --project "$CM_BUILD_DIR/ValleyRush.xcodeproj" \
+            --archive-method app-store
 
       - name: Build and export signed IPA
         script: |
           set -euo pipefail
           xcode-project build-ipa \
             --project "$CM_BUILD_DIR/ValleyRush.xcodeproj" \
-            --scheme "ValleyRush"
+            --scheme "ValleyRush" \
+            --config Release \
+            --ipa-directory "$CM_BUILD_DIR/build/ios/ipa"
+
+      - name: Verify exported App Store IPA
+        script: |
+          set -euo pipefail
+          IPA_PATH="$(find "$CM_BUILD_DIR/build/ios/ipa" -maxdepth 1 -type f -name '*.ipa' -print -quit)"
+          if [ -z "$IPA_PATH" ]; then
+            echo "No IPA found in $CM_BUILD_DIR/build/ios/ipa" >&2
+            ls -la "$CM_BUILD_DIR/build/ios/ipa" >&2 || true
+            exit 1
+          fi
+
+          VERIFY_DIR="$(mktemp -d)"
+          trap 'rm -rf "$VERIFY_DIR"' EXIT
+          /usr/bin/ditto -x -k "$IPA_PATH" "$VERIFY_DIR"
+
+          APP_PATH="$VERIFY_DIR/Payload/ValleyRush.app"
+          test -d "$APP_PATH/LaunchScreen.storyboardc"
+          plutil -lint "$APP_PATH/Info.plist"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          codesign -d --entitlements :- "$APP_PATH" > "$VERIFY_DIR/entitlements.plist" 2>/dev/null
+          plutil -lint "$VERIFY_DIR/entitlements.plist"
+
+          python3 - "$APP_PATH/Info.plist" "$VERIFY_DIR/entitlements.plist" <<'PY'
+          import plistlib
+          import sys
+
+          with open(sys.argv[1], "rb") as stream:
+              info = plistlib.load(stream)
+          with open(sys.argv[2], "rb") as stream:
+              entitlements = plistlib.load(stream)
+
+          expected = {
+              "CFBundleIdentifier": "com.valleyrush.customer",
+              "CFBundleExecutable": "ValleyRush",
+              "CFBundleInfoDictionaryVersion": "6.0",
+              "CFBundleName": "ValleyRush",
+              "CFBundlePackageType": "APPL",
+              "CFBundleShortVersionString": "1.0.7",
+              "CFBundleVersion": "11",
+              "MinimumOSVersion": "17.0",
+              "UILaunchStoryboardName": "LaunchScreen",
+          }
+          for key, value in expected.items():
+              actual = info.get(key)
+              if actual != value:
+                  raise SystemExit(f"{key}: expected {value!r}, got {actual!r}")
+              print(f"Verified {key}={actual}")
+
+          for key in ("DTPlatformName", "DTPlatformVersion", "DTSDKName", "DTSDKBuild", "DTXcode", "DTXcodeBuild"):
+              if not info.get(key):
+                  raise SystemExit(f"Missing Xcode build metadata: {key}")
+          if info["DTPlatformName"] != "iphoneos":
+              raise SystemExit(f"Expected iphoneos, got {info['DTPlatformName']!r}")
+          if not info["DTSDKName"].startswith("iphoneos27."):
+              raise SystemExit(f"Expected iOS 27 SDK metadata, got {info['DTSDKName']!r}")
+          print(f"Verified Xcode SDK metadata: {info['DTSDKName']} ({info['DTSDKBuild']})")
+
+          expected_entitlements = {
+              "application-identifier": "7U78X9TJAL.com.valleyrush.customer",
+              "com.apple.developer.team-identifier": "7U78X9TJAL",
+              "aps-environment": "production",
+              "com.apple.developer.applesignin": ["Default"],
+              "get-task-allow": False,
+          }
+          for key, value in expected_entitlements.items():
+              actual = entitlements.get(key)
+              if actual != value:
+                  raise SystemExit(f"Entitlement {key}: expected {value!r}, got {actual!r}")
+              print(f"Verified entitlement {key}={actual}")
+          PY
+          test -f "$APP_PATH/PrivacyInfo.xcprivacy"
+          plutil -lint "$APP_PATH/PrivacyInfo.xcprivacy"
 
     artifacts:
       - build/ios/ipa/*.ipa
