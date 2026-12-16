@@ -217,6 +217,9 @@ struct CartData: Decodable, Sendable {
     let gst: Double
     let totalSavings: Double
     let deliveryCharge: Double
+    let baseDeliveryCharge: Double
+    let nightFee: Double
+    let nightFeeLabel: String?
     let totalAmount: Double
     let deliverable: Bool
     let deliveryNotice: String?
@@ -252,6 +255,9 @@ struct CartData: Decodable, Sendable {
             gst: gst,
             totalSavings: nextSavings,
             deliveryCharge: nextDeliveries.isEmpty ? (nextItems.isEmpty ? 0 : deliveryCharge) : fee,
+            baseDeliveryCharge: nextDeliveries.isEmpty ? (nextItems.isEmpty ? 0 : baseDeliveryCharge) : max(0, fee - nightFee),
+            nightFee: nextItems.isEmpty ? 0 : nightFee,
+            nightFeeLabel: nextItems.isEmpty ? nil : nightFeeLabel,
             totalAmount: nextSubtotal + (nextDeliveries.isEmpty ? (nextItems.isEmpty ? 0 : deliveryCharge) : fee),
             deliverable: deliverable,
             deliveryNotice: deliveryNotice
@@ -267,6 +273,9 @@ struct CartData: Decodable, Sendable {
         gst: Double = 0,
         totalSavings: Double = 0,
         deliveryCharge: Double = 0,
+        baseDeliveryCharge: Double = 0,
+        nightFee: Double = 0,
+        nightFeeLabel: String? = nil,
         totalAmount: Double = 0,
         deliverable: Bool = true,
         deliveryNotice: String? = nil
@@ -279,13 +288,16 @@ struct CartData: Decodable, Sendable {
         self.gst = gst
         self.totalSavings = totalSavings
         self.deliveryCharge = deliveryCharge
+        self.baseDeliveryCharge = baseDeliveryCharge
+        self.nightFee = nightFee
+        self.nightFeeLabel = nightFeeLabel
         self.totalAmount = totalAmount
         self.deliverable = deliverable
         self.deliveryNotice = deliveryNotice
     }
 
     enum CodingKeys: String, CodingKey {
-        case items, deliveries, totalItems, subtotal, productFee, gst, totalSavings, deliveryCharge, totalAmount, deliverable, deliveryNotice
+        case items, deliveries, totalItems, subtotal, productFee, gst, totalSavings, deliveryCharge, baseDeliveryCharge, nightFee, nightFeeLabel, totalAmount, deliverable, deliveryNotice
     }
 
     init(from decoder: Decoder) throws {
@@ -298,6 +310,9 @@ struct CartData: Decodable, Sendable {
         gst = try c.decodeIfPresent(Double.self, forKey: .gst) ?? 0
         totalSavings = try c.decodeIfPresent(Double.self, forKey: .totalSavings) ?? 0
         deliveryCharge = try c.decodeIfPresent(Double.self, forKey: .deliveryCharge) ?? 0
+        nightFee = try c.decodeIfPresent(Double.self, forKey: .nightFee) ?? 0
+        baseDeliveryCharge = try c.decodeIfPresent(Double.self, forKey: .baseDeliveryCharge) ?? max(0, deliveryCharge - nightFee)
+        nightFeeLabel = try c.decodeIfPresent(String.self, forKey: .nightFeeLabel)
         totalAmount = try c.decodeIfPresent(Double.self, forKey: .totalAmount) ?? 0
         deliverable = try c.decodeIfPresent(Bool.self, forKey: .deliverable) ?? true
         deliveryNotice = try c.decodeIfPresent(String.self, forKey: .deliveryNotice)

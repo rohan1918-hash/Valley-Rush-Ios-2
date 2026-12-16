@@ -142,7 +142,10 @@ struct CartView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(g.name).font(Brand.font(14, weight: .bold)).foregroundStyle(Brand.ink)
                 if let d = g.delivery {
-                    let fee = d.deliveryCharge == 0 ? "Free delivery" : "Delivery \(rupees(d.deliveryCharge))"
+                    let storeFee = (d.shopId == appState.cart.deliveries.first?.shopId)
+                        ? max(0, d.deliveryCharge - appState.cart.nightFee)
+                        : d.deliveryCharge
+                    let fee = storeFee == 0 ? "Free delivery" : "Delivery \(rupees(storeFee))"
                     let km = d.distanceKm.map { " · \(String(format: "%.1f km", $0))" } ?? ""
                     Text("\(fee)\(km) · packs in ~\(d.prepMinutes) min")
                         .font(Brand.font(11.5)).foregroundStyle(Brand.muted)
@@ -285,9 +288,9 @@ struct CartView: View {
                 .padding(.horizontal, 11)
                 .padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.warningBg))
-            } else if cart.totalSavings > 0 || cart.deliveryCharge == 0 {
+            } else if cart.totalSavings > 0 || cart.baseDeliveryCharge == 0 {
                 HStack(spacing: 6) {
-                    Image(systemName: cart.deliveryCharge == 0 ? "sparkles" : "tag.fill")
+                    Image(systemName: cart.baseDeliveryCharge == 0 ? "sparkles" : "tag.fill")
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(Brand.success)
                     Text(
@@ -304,36 +307,73 @@ struct CartView: View {
                 .padding(.vertical, 7)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.successBg))
             }
+            if cart.totalSavings > 0 {
+                HStack {
+                    Text("MRP (\(cart.totalItems) items)").font(Brand.font(12)).foregroundStyle(Brand.muted)
+                    Spacer()
+                    Text(rupees(cart.subtotal + cart.totalSavings))
+                        .font(Brand.font(12, weight: .medium))
+                        .foregroundStyle(Brand.muted)
+                        .strikethrough()
+                        .monospacedDigit()
+                }
+                HStack {
+                    Text("Savings").font(Brand.font(12)).foregroundStyle(Brand.muted)
+                    Spacer()
+                    Text("− \(rupees(cart.totalSavings))")
+                        .font(Brand.font(12.5, weight: .semibold))
+                        .foregroundStyle(Brand.success)
+                        .monospacedDigit()
+                }
+            }
             HStack {
-                Text("Price (\(cart.totalItems) items)")
+                Text("Product cost (\(cart.totalItems) items)")
                     .font(Brand.font(12.5))
                     .foregroundStyle(Brand.muted)
                     .contentTransition(.numericText())
                 Spacer()
-                Text(rupees(cart.subtotal + cart.totalSavings))
-                    .font(Brand.font(13, weight: .medium))
+                Text(rupees(cart.subtotal))
+                    .font(Brand.font(13, weight: .semibold))
+                    .foregroundStyle(Brand.ink)
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }
-            if cart.totalSavings > 0 {
+            if cart.deliveries.count > 1 {
+                ForEach(cart.deliveries) { sd in
+                    let storeFee = (sd.shopId == cart.deliveries.first?.shopId)
+                        ? max(0, sd.deliveryCharge - cart.nightFee)
+                        : sd.deliveryCharge
+                    HStack {
+                        Text("Store · \(sd.shopName)")
+                            .font(Brand.font(12)).foregroundStyle(Brand.muted)
+                        Spacer()
+                        Text(storeFee == 0 ? "FREE" : rupees(storeFee))
+                            .font(Brand.font(12.5, weight: .semibold))
+                            .foregroundStyle(storeFee == 0 ? Brand.success : Brand.ink)
+                            .monospacedDigit()
+                    }
+                }
+            } else {
                 HStack {
-                    Text("Discount").font(Brand.font(12.5)).foregroundStyle(Brand.muted)
+                    Text("Delivery fee").font(Brand.font(12.5)).foregroundStyle(Brand.muted)
                     Spacer()
-                    Text("− \(rupees(cart.totalSavings))")
-                        .font(Brand.font(13, weight: .medium))
-                        .foregroundStyle(Brand.success)
+                    Text(cart.baseDeliveryCharge == 0 ? "FREE" : rupees(cart.baseDeliveryCharge))
+                        .font(Brand.font(13, weight: .semibold))
+                        .foregroundStyle(cart.baseDeliveryCharge == 0 ? Brand.success : Brand.ink)
                         .monospacedDigit()
                         .contentTransition(.numericText())
                 }
             }
-            HStack {
-                Text("Delivery fee").font(Brand.font(12.5)).foregroundStyle(Brand.muted)
-                Spacer()
-                Text(cart.deliveryCharge == 0 ? "FREE" : rupees(cart.deliveryCharge))
-                    .font(Brand.font(13, weight: .semibold))
-                    .foregroundStyle(cart.deliveryCharge == 0 ? Brand.success : Brand.ink)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
+            if cart.nightFee > 0 {
+                HStack {
+                    Text(cart.nightFeeLabel ?? "Night fee (7 PM–6 AM)").font(Brand.font(12.5)).foregroundStyle(Brand.muted)
+                    Spacer()
+                    Text(rupees(cart.nightFee))
+                        .font(Brand.font(13, weight: .semibold))
+                        .foregroundStyle(Brand.ink)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                }
             }
             Divider()
             HStack {
@@ -741,13 +781,28 @@ struct CheckoutView: View {
 
                             sectionCard(title: "Bill details", icon: "doc.text") {
                                 VStack(spacing: 6) {
-                                    billRow("Price (\(cart.totalItems) items)", cart.subtotal + cart.totalSavings)
                                     if cart.totalSavings > 0 {
-                                        billRow("Discount", -cart.totalSavings, color: Brand.success)
+                                        billRow("MRP (\(cart.totalItems) items)", cart.subtotal + cart.totalSavings, color: Brand.muted)
+                                        billRow("Savings", -cart.totalSavings, color: Brand.success)
                                     }
-                                    billRow("Delivery fee", cart.deliveryCharge,
-                                            labelOverride: cart.deliveryCharge == 0 ? "FREE" : nil,
-                                            color: cart.deliveryCharge == 0 ? Brand.success : nil)
+                                    billRow("Product cost (\(cart.totalItems) items)", cart.subtotal)
+                                    if cart.deliveries.count > 1 {
+                                        ForEach(cart.deliveries) { sd in
+                                            let storeFee = (sd.shopId == cart.deliveries.first?.shopId)
+                                                ? max(0, sd.deliveryCharge - cart.nightFee)
+                                                : sd.deliveryCharge
+                                            billRow("Store · \(sd.shopName)", storeFee,
+                                                    labelOverride: storeFee == 0 ? "FREE" : nil,
+                                                    color: storeFee == 0 ? Brand.success : nil)
+                                        }
+                                    } else {
+                                        billRow("Delivery fee", cart.baseDeliveryCharge,
+                                                labelOverride: cart.baseDeliveryCharge == 0 ? "FREE" : nil,
+                                                color: cart.baseDeliveryCharge == 0 ? Brand.success : nil)
+                                    }
+                                    if cart.nightFee > 0 {
+                                        billRow(cart.nightFeeLabel ?? "Night fee (7 PM–6 AM)", cart.nightFee)
+                                    }
                                     if discount > 0, let c = appliedCoupon {
                                         billRow("Promo code \(c.code)", -discount, color: Brand.success)
                                     }
